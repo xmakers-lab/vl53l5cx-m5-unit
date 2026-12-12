@@ -3,15 +3,21 @@
 #include <Wire.h>
 #include <SparkFun_VL53L5CX_Library.h>
 
-static const int I2C_SDA = 21;  // M5Stack Basic Port A
-static const int I2C_SCL = 22;  // M5Stack Basic Port A
 static const int GRID_SIZE = 8; // 8x8 = 64 zones
+
+static const int MIN_VALID_MM = 20;   // VL53L5CX spec min range is 20 mm; below this is treated as noise/case reflection
+static const int WARMUP_FRAMES = 10;  // frames discarded right after startRanging()
 
 SparkFun_VL53L5CX imager;
 VL53L5CX_ResultsData measurementData;
+int warmupRemaining = WARMUP_FRAMES;
+
+bool isValidZone(int16_t mm, uint8_t status) {
+  return status == 5 && mm >= MIN_VALID_MM;
+}
 
 uint16_t distanceToColor(int16_t mm, uint8_t status) {
-  if (status != 5 || mm <= 0) {
+  if (!isValidZone(mm, status)) {
     return M5.Display.color565(40, 40, 40); // invalid / no target
   }
   int v = constrain((int)mm, 100, 2000);
@@ -20,9 +26,11 @@ uint16_t distanceToColor(int16_t mm, uint8_t status) {
 }
 
 void drawGrid() {
-  int cellW = M5.Display.width() / GRID_SIZE;
-  int cellH = (M5.Display.height() - 20) / GRID_SIZE;
-  int top = 20;
+  int top = 24; // header height for the text line
+  int cell = min(M5.Display.width(), M5.Display.height() - top) / GRID_SIZE; // square cells
+  int cellW = cell;
+  int cellH = cell;
+  int left = (M5.Display.width() - cell * GRID_SIZE) / 2; // center the square horizontally
 
   M5.Display.startWrite();
   for (int row = 0; row < GRID_SIZE; row++) {
@@ -32,29 +40,48 @@ void drawGrid() {
       int16_t d = measurementData.distance_mm[idx];
       uint8_t status = measurementData.target_status[idx];
       uint16_t color = distanceToColor(d, status);
-      M5.Display.fillRect(col * cellW, top + row * cellH, cellW, cellH, color);
+      M5.Display.fillRect(left + col * cellW, top + row * cellH, cellW, cellH, color);
     }
   }
   M5.Display.endWrite();
 
-  int centerIdx = (GRID_SIZE - 1 - GRID_SIZE / 2) + (GRID_SIZE / 2) * GRID_SIZE;
+  // Center = average of the 4 central zones (rows/cols 3..4), valid zones only.
+  // The 4 central zones are left-right symmetric, so column mirroring doesn't matter.
+  int sum = 0, n = 0;
+  for (int r = GRID_SIZE / 2 - 1; r <= GRID_SIZE / 2; r++) {
+    for (int c = GRID_SIZE / 2 - 1; c <= GRID_SIZE / 2; c++) {
+      int i = r * GRID_SIZE + c;
+      if (isValidZone(measurementData.distance_mm[i], measurementData.target_status[i])) {
+        sum += measurementData.distance_mm[i];
+        n++;
+      }
+    }
+  }
+
   M5.Display.fillRect(0, 0, M5.Display.width(), top, BLACK);
   M5.Display.setCursor(0, 0);
   M5.Display.setTextColor(WHITE, BLACK);
-  M5.Display.printf("center: %d mm", measurementData.distance_mm[centerIdx]);
+  if (n > 0) {
+    M5.Display.printf("center: %d mm", sum / n);
+  } else {
+    M5.Display.print("center: --- mm");
+  }
 }
 
 void setup() {
   auto cfg = M5.config();
   M5.begin(cfg);
 
-  M5.Display.setRotation(1);
-  M5.Display.setTextSize(2);
+  M5.Display.setFont(&fonts::DejaVu18); // smooth anti-aliased font (no pixel scaling)
+  M5.Display.setTextSize(1);
   M5.Display.fillScreen(BLACK);
   M5.Display.setCursor(0, 0);
   M5.Display.println("VL53L5CX 8x8");
 
-  Wire.begin(I2C_SDA, I2C_SCL);
+  // Port A pins differ per model (Basic: 21/22, Core2: 32/33, CoreS3: 2/1); M5Unified resolves them.
+  int sda = M5.getPin(m5::pin_name_t::port_a_sda);
+  int scl = M5.getPin(m5::pin_name_t::port_a_scl);
+  Wire.begin(sda, scl);
   Wire.setClock(400000);
 
   M5.Display.println("Init sensor...");
@@ -77,7 +104,17 @@ void loop() {
 
   if (imager.isDataReady()) {
     if (imager.getRangingData(&measurementData)) {
-      drawGrid();
+      if (warmupRemaining > 0) {
+        // Discard the first frames: readings right after startRanging() can be unstable.
+        if (warmupRemaining == WARMUP_FRAMES) {
+          M5.Display.setCursor(0, 0);
+          M5.Display.setTextColor(WHITE, BLACK);
+          M5.Display.print("Warming up...");
+        }
+        warmupRemaining--;
+      } else {
+        drawGrid();
+      }
     }
   }
   delay(5);
