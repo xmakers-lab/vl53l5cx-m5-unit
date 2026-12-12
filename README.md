@@ -34,6 +34,24 @@ Groveポート（Port A / I2C）に接続するだけで利用できます。
 
 ---
 
+## 対応機種
+
+[Basic](examples/Basic) サンプルは以下の機種に対応しています。Port AのI2Cピンは機種ごとに自動で切り替わります。
+
+| 機種 | PlatformIO環境 | Port A (SDA/SCL) |
+| --- | --- | --- |
+| M5Stack Basic | `m5stack-basic` | 21 / 22 |
+| M5Stack Core2 | `m5stack-core2` | 32 / 33 |
+| M5Stack CoreS3 / CoreS3 SE | `m5stack-cores3` | 2 / 1 |
+
+```
+pio run -e m5stack-core2 -t upload
+```
+
+その他のサンプルの対応機種は、各サンプルのソースをご確認ください。
+
+---
+
 ## 想定用途
 
 - 人・物の検知
