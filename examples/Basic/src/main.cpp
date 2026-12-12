@@ -7,21 +7,25 @@ static const int GRID_SIZE = 8; // 8x8 = 64 zones
 
 static const int MIN_VALID_MM = 20;   // VL53L5CX spec min range is 20 mm; below this is treated as noise/case reflection
 static const int WARMUP_FRAMES = 10;  // frames discarded right after startRanging()
+static const int COLOR_NEAR_MM = 100;  // this distance and closer = red
+static const int COLOR_FAR_MM  = 3000; // this distance and farther = blue
 
 SparkFun_VL53L5CX imager;
 VL53L5CX_ResultsData measurementData;
 int warmupRemaining = WARMUP_FRAMES;
 
 bool isValidZone(int16_t mm, uint8_t status) {
-  return status == 5 && mm >= MIN_VALID_MM;
+  // 5 = valid; 6 / 9 = value present but lower confidence (often flips with 5 on near/reflective targets)
+  bool statusOk = (status == 5 || status == 6 || status == 9);
+  return statusOk && mm >= MIN_VALID_MM;
 }
 
 uint16_t distanceToColor(int16_t mm, uint8_t status) {
   if (!isValidZone(mm, status)) {
     return M5.Display.color565(40, 40, 40); // invalid / no target
   }
-  int v = constrain((int)mm, 100, 2000);
-  int ratio = map(v, 100, 2000, 255, 0); // near = red, far = blue
+  int v = constrain((int)mm, COLOR_NEAR_MM, COLOR_FAR_MM);
+  int ratio = map(v, COLOR_NEAR_MM, COLOR_FAR_MM, 255, 0); // near = red, far = blue
   return M5.Display.color565(ratio, 0, 255 - ratio);
 }
 
