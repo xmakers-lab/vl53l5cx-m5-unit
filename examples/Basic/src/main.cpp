@@ -8,7 +8,7 @@ static const int GRID_SIZE = 8; // 8x8 = 64 zones
 static const int MIN_VALID_MM = 20;   // VL53L5CX spec min range is 20 mm; below this is treated as noise/case reflection
 static const int WARMUP_FRAMES = 10;  // frames discarded right after startRanging()
 static const int COLOR_NEAR_MM = 100;  // this distance and closer = red
-static const int COLOR_FAR_MM  = 3000; // this distance and farther = blue
+static const int COLOR_FAR_MM  = 2000; // this distance and farther = blue
 
 SparkFun_VL53L5CX imager;
 VL53L5CX_ResultsData measurementData;
